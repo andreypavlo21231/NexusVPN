@@ -1,0 +1,20 @@
+[package]
+name = "nexus-gateway"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+nexus-tun = { path = "../../crates/nexus-tun" }
+nexus-bridge = { path = "../../crates/nexus-bridge" }
+nexus-core = { path = "../../crates/nexus-core" }
+nexus-protocol = { path = "../../crates/nexus-protocol" }
+nexus-packet = { path = "../../crates/nexus-packet" }
+tokio.workspace = true
+quinn.workspace = true
+rustls.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

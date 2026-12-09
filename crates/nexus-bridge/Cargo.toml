@@ -1,0 +1,15 @@
+[package]
+name = "nexus-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+nexus-packet = { path = "../nexus-packet" }
+nexus-protocol = { path = "../nexus-protocol" }
+tokio.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

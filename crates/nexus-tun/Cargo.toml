@@ -1,0 +1,16 @@
+[package]
+name = "nexus-tun"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+nexus-packet = { path = "../nexus-packet" }
+tokio.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tun = { version = "=0.8.4", features = ["async"] }
+
+[lints]
+workspace = true

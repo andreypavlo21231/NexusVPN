@@ -1,0 +1,34 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/nexus-protocol",
+    "crates/nexus-core",
+    "crates/nexus-packet",
+    "crates/nexus-tun",
+    "crates/nexus-bridge",
+    "apps/nexus-lab",
+    "apps/nexus-quic-lab",
+    "apps/nexus-gateway",
+    "apps/nexus-windows",
+]
+
+[workspace.package]
+version = "0.5.3"
+edition = "2024"
+license = "MIT"
+rust-version = "1.85"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = "warn"
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["full"] }
+quinn = "0.11"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rcgen = "0.13"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+# Windows desktop client (egui UI + Rust QUIC/mTLS client)
