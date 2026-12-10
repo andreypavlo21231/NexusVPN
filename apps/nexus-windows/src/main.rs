@@ -189,6 +189,138 @@ impl Drop for WindowsRouteManager {
     }
 }
 
+/// Installs a temporary outbound Windows Firewall block for IPv6 destinations.
+/// This avoids restarting physical adapters (which can interrupt the QUIC
+/// transport). The rule is stored in PersistentStore and removed on disconnect.
+#[cfg(windows)]
+struct WindowsIpv6Protection {
+    restored: bool,
+}
+
+#[cfg(windows)]
+impl WindowsIpv6Protection {
+    const RULE_NAME: &'static str = "NexusVPN_v073_Block_Outgoing_IPv6";
+
+    fn install() -> Result<Self, Box<dyn Error + Send + Sync>> {
+        let script = format!(
+            "$ErrorActionPreference = 'Stop'; \
+             $activeProfiles = @(Get-NetConnectionProfile | ForEach-Object {{ switch ($_.NetworkCategory.ToString()) {{ 'DomainAuthenticated' {{ 'Domain' }} 'Private' {{ 'Private' }} 'Public' {{ 'Public' }} }} }} | Sort-Object -Unique); \
+             if ($activeProfiles.Count -eq 0) {{ throw 'Cannot determine active Windows network profile; refusing to connect without IPv6 leak protection.' }}; \
+             foreach ($profile in $activeProfiles) {{ $fw = Get-NetFirewallProfile -Name $profile -ErrorAction Stop; if (-not $fw.Enabled) {{ throw ('Windows Firewall is disabled for active profile ' + $profile) }} }}; \
+             Remove-NetFirewallRule -Name '{}' -PolicyStore PersistentStore -ErrorAction SilentlyContinue; \
+             New-NetFirewallRule -Name '{}' -DisplayName 'Nexus VPN IPv6 Leak Protection' -Group 'Nexus VPN' -Direction Outbound -Action Block -RemoteAddress '::/1','8000::/1' -Profile Any -Enabled True -PolicyStore PersistentStore | Out-Null",
+            Self::RULE_NAME,
+            Self::RULE_NAME
+        );
+        powershell_output(&script)?;
+        Ok(Self { restored: false })
+    }
+
+    fn restore(&mut self) -> Result<(), Box<dyn Error + Send + Sync>> {
+        if self.restored {
+            return Ok(());
+        }
+        let script = format!(
+            "$ErrorActionPreference = 'Stop'; Remove-NetFirewallRule -Name '{}' -PolicyStore PersistentStore -ErrorAction SilentlyContinue",
+            Self::RULE_NAME
+        );
+        powershell_output(&script)?;
+        self.restored = true;
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+impl Drop for WindowsIpv6Protection {
+    fn drop(&mut self) {
+        let _ = self.restore();
+    }
+}
+
+/// Temporarily configures DNS on the Nexus Wintun interface only.
+/// The physical adapters are never modified. The previous IPv4 DNS state is
+/// restored on disconnect and from Drop on early-return/error paths.
+#[cfg(windows)]
+struct WindowsDnsManager {
+    interface_index: u32,
+    previous_servers: Vec<Ipv4Addr>,
+    restored: bool,
+}
+
+#[cfg(windows)]
+impl WindowsDnsManager {
+    fn install(interface_index: u32) -> Result<Self, Box<dyn Error + Send + Sync>> {
+        let query = format!(
+            "$ErrorActionPreference = 'Stop'; \
+             $s = @(Get-DnsClientServerAddress -InterfaceIndex {interface_index} -AddressFamily IPv4 -ErrorAction Stop | \
+             Select-Object -ExpandProperty ServerAddresses); \
+             $s = @($s | Where-Object {{ $_ -and $_.Trim() -ne '' }}); \
+             if ($s.Count -gt 0) {{ Write-Output ($s -join '|') }}"
+        );
+        let output = powershell_output(&query)?;
+        let mut previous_servers = Vec::new();
+        if !output.is_empty() {
+            for value in output.split('|') {
+                previous_servers.push(value.trim().parse::<Ipv4Addr>().map_err(|_| {
+                    format!("unexpected IPv4 DNS address returned by Windows: {value}")
+                })?);
+            }
+        }
+
+        let mut manager = Self {
+            interface_index,
+            previous_servers,
+            restored: false,
+        };
+
+        let set_dns = format!(
+            "$ErrorActionPreference = 'Stop'; \
+             Set-DnsClientServerAddress -InterfaceIndex {interface_index} -ServerAddresses '10.77.0.1' -ErrorAction Stop"
+        );
+        if let Err(error) = powershell_output(&set_dns) {
+            // The DNS setting may have been partially applied; attempt restore.
+            let _ = manager.restore();
+            return Err(format!("cannot configure Nexus DNS on Wintun: {error}").into());
+        }
+        Ok(manager)
+    }
+
+    fn restore(&mut self) -> Result<(), Box<dyn Error + Send + Sync>> {
+        if self.restored {
+            return Ok(());
+        }
+        let script = if self.previous_servers.is_empty() {
+            format!(
+                "$ErrorActionPreference = 'Stop'; \
+                 Set-DnsClientServerAddress -InterfaceIndex {} -ResetServerAddresses -ErrorAction Stop",
+                self.interface_index
+            )
+        } else {
+            let servers = self
+                .previous_servers
+                .iter()
+                .map(Ipv4Addr::to_string)
+                .collect::<Vec<_>>()
+                .join("','");
+            format!(
+                "$ErrorActionPreference = 'Stop'; \
+                 Set-DnsClientServerAddress -InterfaceIndex {} -ServerAddresses @('{}') -ErrorAction Stop",
+                self.interface_index, servers
+            )
+        };
+        powershell_output(&script)?;
+        self.restored = true;
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+impl Drop for WindowsDnsManager {
+    fn drop(&mut self) {
+        let _ = self.restore();
+    }
+}
+
 #[cfg(windows)]
 fn powershell_output(script: &str) -> Result<String, Box<dyn Error + Send + Sync>> {
     let output = Command::new("powershell.exe")
@@ -307,7 +439,7 @@ impl Default for NexusWindowsApp {
             virtual_ip: String::new(),
             netmask: String::new(),
             mtu: String::new(),
-            logs: vec!["Nexus VPN v0.7.1 — automatic IPv4 routing".into()],
+            logs: vec!["Nexus VPN v0.7.3 — IPv6 leak protection".into()],
             event_tx,
             event_rx,
             disconnect_tx: None,
@@ -409,7 +541,7 @@ impl eframe::App for NexusWindowsApp {
         self.consume_events();
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.heading("Nexus VPN");
-            ui.label("Windows client · Rust + egui · v0.7.1");
+            ui.label("Windows client · Rust + egui · v0.7.3-ipv6-protection");
             ui.separator();
             ui.label(format!("Status: {}", self.status));
 
@@ -468,7 +600,7 @@ impl eframe::App for NexusWindowsApp {
                 ui.label("Data plane: IPv4 over QUIC");
                 ui.colored_label(
                     egui::Color32::YELLOW,
-                    "Full-tunnel IPv4 routing is active. DNS and IPv6 tunneling are not configured.",
+                    "Full-tunnel IPv4 routing and DNS (10.77.0.1) are active. outbound IPv6 is blocked by Windows Firewall; IPv6 tunneling is not configured.",
                 );
             }
 
@@ -610,12 +742,20 @@ async fn connect_and_hold(
             );
         }
     };
+    let mut ipv6_protection = WindowsIpv6Protection::install()?;
+    let _ = tx.send(UiEvent::Log(
+        "IPv6 leak protection enabled: outbound IPv6 blocked by Windows Firewall".into(),
+    ));
     let route_manager =
         WindowsRouteManager::install(server_ip, virtual_ip, Ipv4Addr::new(10, 77, 0, 1))?;
+    let mut dns_manager = WindowsDnsManager::install(route_manager.tunnel_interface_index)?;
     let _ = tx.send(UiEvent::Log(format!(
         "Full-tunnel IPv4 routes installed; Wintun interface index {}, physical interface index {}",
         route_manager.tunnel_interface_index, route_manager.physical_interface_index
     )));
+    let _ = tx.send(UiEvent::Log(
+        "Nexus DNS configured on Wintun: 10.77.0.1 (physical adapters unchanged)".into(),
+    ));
     let (packet_tx, mut packet_rx) = tokio_mpsc::channel::<Vec<u8>>(256);
     let reader_session = std::sync::Arc::clone(&wintun_session);
     let reader_thread = thread::spawn(move || {
@@ -740,7 +880,25 @@ async fn connect_and_hold(
     }.await;
 
     drop(packet_rx);
+    if let Err(error) = dns_manager.restore() {
+        let _ = tx.send(UiEvent::Log(format!(
+            "WARNING: could not restore Wintun DNS settings: {error}"
+        )));
+    } else {
+        let _ = tx.send(UiEvent::Log("Wintun DNS settings restored".into()));
+    }
+    drop(dns_manager);
     drop(route_manager); // remove temporary routes before tearing down Wintun
+    if let Err(error) = ipv6_protection.restore() {
+        let _ = tx.send(UiEvent::Log(format!(
+            "WARNING: could not remove temporary Windows Firewall IPv6 block: {error}"
+        )));
+    } else {
+        let _ = tx.send(UiEvent::Log(
+            "Temporary Windows Firewall IPv6 block removed".into(),
+        ));
+    }
+    drop(ipv6_protection);
     let _ = wintun_session.shutdown();
     let _ = reader_thread.join();
     drop(wintun_session);

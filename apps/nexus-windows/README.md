@@ -1,4 +1,4 @@
-# Nexus Windows Client v0.7.1 — automatic IPv4 full-tunnel routing
+# Nexus Windows Client v0.7.3 — IPv4 full tunnel, DNS, and IPv6 leak protection
 
 This milestone adds automatic IPv4 full-tunnel route management on top of the existing QUIC + TLS 1.3 + mTLS and Wintun data plane:
 
@@ -85,3 +85,13 @@ ping 1.1.1.1
 ```
 
 The public IP should be the Gateway VPS egress IP. DNS is not yet configured by this milestone; test using an IPv4 literal first.
+
+
+## v0.7.2-dns
+
+On connection, the Windows client temporarily assigns `10.77.0.1` as the IPv4 DNS server on the Nexus Wintun interface only. It saves the Wintun interface's previous IPv4 DNS configuration and restores it on disconnect or an early shutdown path. Physical network adapters are not modified. IPv6 tunneling remains unsupported.
+
+
+## v0.7.3 — IPv6 leak protection
+
+See [`../../docs/WINDOWS-v0.7.3-ipv6-protection.md`](../../docs/WINDOWS-v0.7.3-ipv6-protection.md) for implementation details, limitations, and Windows validation commands. The client installs a temporary outbound IPv6 block in Windows Firewall PersistentStore; IPv4 routing and Wintun DNS behavior remain unchanged. IPv6 is blocked, not tunneled.

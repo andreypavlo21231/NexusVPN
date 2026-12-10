@@ -59,3 +59,8 @@ See [`docs/GATEWAY-v0.7.0.md`](docs/GATEWAY-v0.7.0.md). The helper scripts enabl
 ## v0.7.1 — Automatic Windows IPv4 routing
 
 Windows client installs temporary full-tunnel IPv4 routes and a physical Gateway endpoint exception, discovers interface indices dynamically, and removes routes on normal disconnect. DNS and IPv6 remain out of scope.
+
+
+## v0.7.3 — Windows IPv6 leak protection
+
+The Windows client temporarily blocks outbound IPv6 through Windows Firewall while the IPv4-only Nexus tunnel is active. The rule is removed on normal disconnect. IPv6 tunneling is not implemented; see `docs/WINDOWS-v0.7.3-ipv6-protection.md`.

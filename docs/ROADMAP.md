@@ -60,3 +60,11 @@ Windows route management, or an IP packet data plane.
 ## v0.7.1 — Automatic Windows IPv4 routing
 
 Windows client installs temporary full-tunnel IPv4 routes and a physical Gateway endpoint exception, discovers interface indices dynamically, and removes routes on normal disconnect. DNS and IPv6 remain out of scope.
+
+
+## v0.7.3 — Windows IPv6 leak protection
+- [x] Verify active Windows Firewall profiles before connecting.
+- [x] Install an outbound IPv6 block in PersistentStore and remove it on disconnect.
+- [x] Remove the block on normal disconnect and handled early-return paths.
+- [ ] Validate behavior on Windows 10/11 with physical IPv6 connectivity and third-party firewall policies.
+- [ ] Implement full IPv6 tunnel support as a separate milestone.

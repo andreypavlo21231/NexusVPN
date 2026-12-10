@@ -1494,7 +1494,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-windows"
-version = "0.6.1"
+version = "0.7.3"
 dependencies = [
  "eframe",
  "egui",
